@@ -26,6 +26,7 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
   buildFeatures { compose = true }
+  packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
