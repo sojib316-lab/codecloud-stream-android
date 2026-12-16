@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -316,9 +318,10 @@ fun StreamApp() {
                     }
                 } else {
                     WatchScreen(
-                        channel = channel, bn = bn,
-                        isFav = channel.slug in favorites,
-                        onToggleFav = { scope.launch { store.toggleFavorite(channel.slug) } },
+                        channel = channel, channels = channels, bn = bn,
+                        favorites = favorites,
+                        onToggleFav = { slug -> scope.launch { store.toggleFavorite(slug) } },
+                        onChannelPlayed = { slug -> scope.launch { store.addRecent(slug) } },
                         onBack = { screen = Screen.Home }
                     )
                 }
@@ -417,6 +420,48 @@ fun HomeScreen(
                 ),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
+
+
+            val recentChannels = recent.mapNotNull { slug -> channels.firstOrNull { it.slug == slug } }
+            if (recentChannels.isNotEmpty() && query.isBlank()) {
+                Text(
+                    if (bn) "🕘 সাম্প্রতিক" else "🕘 Recent",
+                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(recentChannels, key = { "recent-" + it.slug }) { ch ->
+                        GlassCard(Modifier.width(104.dp).clickable { onOpen(ch.slug) }) {
+                            Column(
+                                Modifier.padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                if (ch.logo.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ch.logo, contentDescription = ch.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                                    )
+                                } else Text("📺", fontSize = 28.sp)
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    ch.name, color = Color.White, fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(LiveGreen))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("LIVE", color = LiveGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             val chips = listOf<Pair<String?, String>>(
                 null to if (bn) "সব" else "All",
@@ -559,16 +604,43 @@ fun ChannelCard(channel: Channel, isFav: Boolean, onOpen: () -> Unit, onToggleFa
 @Composable
 fun WatchScreen(
     channel: Channel,
+    channels: List<Channel>,
     bn: Boolean,
-    isFav: Boolean,
-    onToggleFav: () -> Unit,
+    favorites: Set<String>,
+    onToggleFav: (String) -> Unit,
+    onChannelPlayed: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    var serverIndex by remember(channel.slug) { mutableIntStateOf(0) }
-    var fullscreen by remember(channel.slug) { mutableStateOf(false) }
-    var notice by remember(channel.slug) { mutableStateOf<String?>(null) }
-    var failedAll by remember(channel.slug) { mutableStateOf(false) }
-    val server = channel.servers.getOrNull(serverIndex)
+    // Current channel lives here so next/prev + "more channels" switch in
+    // place without leaving the player screen.
+    var currentSlug by remember(channel.slug) { mutableStateOf(channel.slug) }
+    val current = channels.firstOrNull { it.slug == currentSlug } ?: channel
+    val isFav = current.slug in favorites
+    var serverIndex by remember(current.slug) { mutableIntStateOf(0) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var notice by remember(current.slug) { mutableStateOf<String?>(null) }
+    var failedAll by remember(current.slug) { mutableStateOf(false) }
+    val server = current.servers.getOrNull(serverIndex)
+
+    // Busy guard: ignore switches faster than 300ms so rapid tapping can
+    // never queue a wrong channel or stack up players.
+    var lastSwitchAt by remember { mutableStateOf(0L) }
+    fun switchTo(slug: String) {
+        val now = System.currentTimeMillis()
+        if (slug == currentSlug || now - lastSwitchAt < 300L) return
+        lastSwitchAt = now
+        currentSlug = slug
+        onChannelPlayed(slug)
+    }
+    val sameCategory = channels.filter { it.category == current.category && current.category.isNotBlank() }
+    val order = if (sameCategory.size > 1) sameCategory else channels
+    fun step(delta: Int) {
+        if (order.size < 2) return
+        val idx = order.indexOfFirst { it.slug == currentSlug }.coerceAtLeast(0)
+        switchTo(order[(idx + delta + order.size) % order.size].slug)
+    }
+    val moreChannels = (sameCategory.filter { it.slug != current.slug } +
+        channels.filter { it.slug != current.slug && it !in sameCategory }).take(24)
 
     NavyBackground {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -581,7 +653,7 @@ fun WatchScreen(
                         Icon(Icons.Filled.ArrowBack, "Back", tint = Color.White)
                     }
                     Text(
-                        channel.name, color = Color.White, fontWeight = FontWeight.Bold,
+                        current.name, color = Color.White, fontWeight = FontWeight.Bold,
                         fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -589,7 +661,7 @@ fun WatchScreen(
                         Modifier.clip(RoundedCornerShape(4.dp)).background(LiveRed)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) { Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                    IconButton(onClick = onToggleFav) {
+                    IconButton(onClick = { onToggleFav(current.slug) }) {
                         Icon(
                             if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             "Favorite", tint = if (isFav) Gold else Color.White
@@ -612,12 +684,12 @@ fun WatchScreen(
                 }
             } else {
                 StreamPlayer(
-                    channel = channel, server = server, bn = bn,
+                    channel = current, server = server, bn = bn,
                     fullscreen = fullscreen,
                     onFullscreenChange = { fullscreen = it },
                     onError = {
                         // Auto-failover to the next server.
-                        if (serverIndex < channel.servers.lastIndex) {
+                        if (serverIndex < current.servers.lastIndex) {
                             serverIndex += 1
                             notice = if (bn) "সার্ভার কাজ করছে না — পরের সার্ভারে যাচ্ছি"
                                      else "Server failed — switching to the next server"
@@ -637,7 +709,7 @@ fun WatchScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
-                if (failedAll && channel.servers.isNotEmpty()) {
+                if (failedAll && current.servers.isNotEmpty()) {
                     Button(
                         onClick = { serverIndex = 0; failedAll = false; notice = null },
                         colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Navy),
@@ -645,7 +717,41 @@ fun WatchScreen(
                     ) { Text(if (bn) "আবার চেষ্টা করো" else "Retry") }
                 }
 
-                if (channel.servers.size > 1) {
+
+                // Channel info + previous/next (same-category order, wraps).
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (current.logo.isNotBlank()) {
+                        AsyncImage(
+                            model = current.logo, contentDescription = current.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(current.name, color = Color.White, fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (current.category.isNotBlank())
+                            Text(current.category, color = Muted, fontSize = 12.sp, maxLines = 1)
+                    }
+                    IconButton(
+                        onClick = { step(-1) }, enabled = order.size > 1,
+                        modifier = Modifier.clip(CircleShape)
+                            .background(Color(0xFF1D2C47))
+                            .border(1.dp, Gold.copy(0.4f), CircleShape)
+                    ) { Icon(Icons.Filled.SkipPrevious, "Previous channel", tint = Gold) }
+                    Spacer(Modifier.width(10.dp))
+                    IconButton(
+                        onClick = { step(1) }, enabled = order.size > 1,
+                        modifier = Modifier.clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(GoldDeep, Color(0xFFF6D987))))
+                    ) { Icon(Icons.Filled.SkipNext, "Next channel", tint = Navy) }
+                }
+
+                if (current.servers.size > 1) {
                     Text(
                         if (bn) "সার্ভার বেছে নাও" else "Choose server",
                         color = Muted, fontSize = 12.sp,
@@ -655,8 +761,8 @@ fun WatchScreen(
                         contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(channel.servers.indices.toList()) { i ->
-                            val s = channel.servers[i]
+                        items(current.servers.indices.toList()) { i ->
+                            val s = current.servers[i]
                             val active = i == serverIndex
                             Text(
                                 "${s.name} · ${s.format.uppercase()}",
@@ -673,11 +779,37 @@ fun WatchScreen(
                     }
                 }
 
-                if (channel.description.isNotBlank()) {
+                if (current.description.isNotBlank()) {
                     Text(
-                        channel.description, color = Muted, fontSize = 13.sp,
+                        current.description, color = Muted, fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
+                }
+
+                if (moreChannels.isNotEmpty()) {
+                    Text(
+                        if (bn) "আরো চ্যানেল" else "More channels",
+                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 10.dp)
+                    )
+                    Column(
+                        Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        moreChannels.chunked(3).forEach { rowChannels ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                rowChannels.forEach { ch ->
+                                    Box(Modifier.weight(1f)) {
+                                        ChannelCard(
+                                            ch, ch.slug in favorites,
+                                            { switchTo(ch.slug) }, { onToggleFav(ch.slug) }
+                                        )
+                                    }
+                                }
+                                repeat(3 - rowChannels.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(

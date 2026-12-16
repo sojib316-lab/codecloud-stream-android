@@ -14,8 +14,11 @@ Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
 - Animated premium splash (gold-ring medallion, spring-in, pulsing glow,
   slim gold loading bar, ~2.5s) — data loads in parallel, splash never
   blocks on the network
-- Channel grid with categories, live search, ★ favorites and recently
-  watched (persisted in DataStore)
+- Channel grid with categories, live search, ★ favorites and a Recent
+  row on Home (recently watched, persisted in DataStore)
+- Player screen: channel info with ⏮ ⏭ previous/next channel buttons
+  (same-category order, wraps around) and an "আরো চ্যানেল" (more
+  channels) grid below — tapping switches channel in place
 - Watch screen with server selector and **automatic failover** to the next
   server on playback error
 - Fullscreen landscape player with gestures: left side = brightness,

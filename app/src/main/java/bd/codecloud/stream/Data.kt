@@ -119,7 +119,8 @@ object Api {
                     id = s.optInt("id"),
                     name = s.optString("name").ifBlank { "Server ${j + 1}" },
                     url = url,
-                    format = s.optString("format").ifBlank { detectFormat(url) },
+                    format = if (url.contains("play.php?gw=", ignoreCase = true)) "hls"
+                        else s.optString("format").ifBlank { detectFormat(url) },
                     playable = s.optString("playable")
                 )
             }
@@ -148,6 +149,7 @@ object Api {
             u.startsWith("rtsp://") -> "rtsp"
             u.startsWith("srt://") -> "srt"
             u.startsWith("udp://") || u.startsWith("rtp://") -> "udp"
+            u.contains("play.php?gw=") -> "hls"
             u.contains("youtube.com") || u.contains("youtu.be") -> "youtube"
             u.contains("vimeo.com") -> "vimeo"
             u.contains(".m3u8") -> "hls"
