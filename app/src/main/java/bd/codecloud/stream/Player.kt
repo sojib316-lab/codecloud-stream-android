@@ -228,10 +228,19 @@ private fun ExoPlayerView(
                     )
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    // Fullscreen must fill the whole landscape screen
+                    // (no small centred video with empty bars).
+                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
                     this.player = player
                 }
             },
-            update = { it.player = player },
+            update = {
+                it.player = player
+                it.resizeMode = if (fullscreen)
+                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else
+                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            },
             modifier = Modifier.fillMaxSize()
         )
 

@@ -643,7 +643,10 @@ fun WatchScreen(
         channels.filter { it.slug != current.slug && it !in sameCategory }).take(24)
 
     NavyBackground {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // Fixed layout: header + player stay pinned at the top and the
+        // footer stays pinned at the bottom; only the middle section
+        // (info / servers / more channels) scrolls.
+        Column(Modifier.fillMaxSize()) {
             if (!fullscreen) {
                 Row(
                     Modifier.fillMaxWidth().padding(8.dp),
@@ -703,6 +706,10 @@ fun WatchScreen(
             }
 
             if (!fullscreen) {
+              Column(
+                Modifier.weight(1f).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+              ) {
                 notice?.let {
                     Text(
                         it, color = Color(0xFFFFD27D), fontSize = 13.sp,
@@ -812,10 +819,12 @@ fun WatchScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+              } // end scrollable middle section
+                // Footer fixed at the bottom, outside the scroll area.
                 Text(
                     "Made With Love By: Sojib Khan · SINCE 2012",
                     color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
                 )
             }
         }
