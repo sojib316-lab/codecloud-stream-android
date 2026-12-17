@@ -181,7 +181,7 @@ fun SplashScreen() {
             Column(Modifier.alpha(textAlpha), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row {
                     Text("CodeCloud", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                    Text("BD", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Gold)
+                    Text(".BD", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Gold)
                     Text(" Stream", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 }
                 Spacer(Modifier.height(10.dp))
@@ -209,6 +209,8 @@ fun StreamApp() {
     val scope = rememberCoroutineScope()
 
     val apiBase by store.apiBase.collectAsState(initial = Prefs.DEFAULT_BASE)
+    val workerUrl by store.workerUrl.collectAsState(initial = "")
+    Api.workerUrl = workerUrl
     val bn by store.langBn.collectAsState(initial = false)
     val favorites by store.favorites.collectAsState(initial = emptySet())
     val recent by store.recent.collectAsState(initial = emptyList())
@@ -327,7 +329,8 @@ fun StreamApp() {
                 }
             }
             is Screen.Settings -> SettingsScreen(
-                bn = bn, apiBase = apiBase,
+                bn = bn, apiBase = apiBase, workerUrl = workerUrl,
+                onSaveWorker = { v -> scope.launch { store.setWorkerUrl(v); Api.workerUrl = v; load(apiBase) } },
                 onSaveBase = { v ->
                     scope.launch { store.setApiBase(v); load(v) }
                     screen = Screen.Home
@@ -390,7 +393,7 @@ fun HomeScreen(
                 Spacer(Modifier.width(10.dp))
                 Row(Modifier.weight(1f)) {
                     Text("CodeCloud", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color.White)
-                    Text("BD", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Gold)
+                    Text(".BD", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Gold)
                     Text(" Stream", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color.White)
                 }
                 Text(
@@ -835,11 +838,14 @@ fun WatchScreen(
 fun SettingsScreen(
     bn: Boolean,
     apiBase: String,
+    workerUrl: String = "",
+    onSaveWorker: (String) -> Unit = {},
     onSaveBase: (String) -> Unit,
     onToggleLang: () -> Unit,
     onBack: () -> Unit
 ) {
     var base by remember(apiBase) { mutableStateOf(apiBase) }
+    var worker by remember(workerUrl) { mutableStateOf(workerUrl) }
     var saving by remember { mutableStateOf(false) }
     NavyBackground {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -884,6 +890,33 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(14.dp))
             GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        if (bn) "Auto Sync Worker ঠিকানা (ঐচ্ছিক)" else "Auto Sync Worker URL (optional)",
+                        color = Color.White, fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = worker, onValueChange = { worker = it },
+                        singleLine = true,
+                        placeholder = { Text("https://…workers.dev", color = Muted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFF22365A),
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                            cursorColor = Gold
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { onSaveWorker(worker) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Navy),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (bn) "সেভ" else "Save", fontWeight = FontWeight.Bold) }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            GlassCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -903,7 +936,7 @@ fun SettingsScreen(
             ) {
                 GoldRingMedallion(56, "▶")
                 Spacer(Modifier.height(10.dp))
-                Text("CodeCloudBD Stream v1.0", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("CodeCloud.BD Stream v1.0", color = Color.White, fontWeight = FontWeight.Bold)
                 Text("Made With Love By: Sojib Khan", color = Gold, fontSize = 13.sp)
                 Text("SINCE 2012", color = Muted, fontSize = 11.sp, letterSpacing = 3.sp)
             }

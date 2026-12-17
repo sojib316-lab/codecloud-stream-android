@@ -1,7 +1,7 @@
-# CodeCloudBD Stream — Android App
+# CodeCloud.BD Stream — Android App
 
 **Live TV / streaming platform — most reliable TV portal.**
-Premium navy/gold Android app for a self-hosted CodeCloudBD Stream
+Premium navy/gold Android app for a self-hosted CodeCloud.BD Stream
 backend. Anyone can use it with their own server: set your server
 address in the app's Settings after installing.
 
