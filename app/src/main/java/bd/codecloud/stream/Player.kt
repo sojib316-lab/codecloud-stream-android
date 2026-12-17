@@ -69,12 +69,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import android.util.Base64
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.datasource.rtmp.RtmpDataSource
@@ -103,43 +99,9 @@ private fun mediaSource(context: Context, server: StreamServer): MediaSource {
             "mpegts" -> setMimeType(MimeTypes.VIDEO_MP2T)
         }
     }.build()
-    // The Auto Sync Worker wraps every variant/segment in /hls?u=<b64url>
-    // and rotates the upstream host when proxying; those segment tokens are
-    // bound to the original host, so most proxied segments fail (502/429)
-    // and playback freezes on a still frame. Decode u= and fetch the
-    // original segment directly (verified: direct segment = 200 TS,
-    // proxied = intermittent 502). A browser UA is required upstream.
-    val httpFactory = DefaultHttpDataSource.Factory()
-        .setUserAgent(
-            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
-        )
-        .setAllowCrossProtocolRedirects(true)
-    val resolvingFactory = ResolvingDataSource.Factory(httpFactory) { dataSpec ->
-        val uri = dataSpec.uri
-        val encoded = if (uri.path?.endsWith("/hls") == true)
-            uri.getQueryParameter("u") else null
-        if (encoded.isNullOrBlank()) {
-            dataSpec
-        } else {
-            try {
-                val padded = encoded + "=".repeat((4 - encoded.length % 4) % 4)
-                val decoded = String(
-                    Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP),
-                    Charsets.UTF_8
-                )
-                if (decoded.startsWith("https://") || decoded.startsWith("http://"))
-                    dataSpec.withUri(Uri.parse(decoded)) else dataSpec
-            } catch (_: Exception) {
-                dataSpec
-            }
-        }
-    }
-    val dataFactory = DefaultDataSource.Factory(context, resolvingFactory)
+    val dataFactory = DefaultDataSource.Factory(context)
     return when (server.format) {
-        "hls" -> HlsMediaSource.Factory(dataFactory)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
-            .createMediaSource(item)
+        "hls" -> HlsMediaSource.Factory(dataFactory).createMediaSource(item)
         "dash" -> DashMediaSource.Factory(dataFactory).createMediaSource(item)
         "rtsp" -> RtspMediaSource.Factory().createMediaSource(item)
         "rtmp" -> ProgressiveMediaSource.Factory(RtmpDataSource.Factory()).createMediaSource(item)
@@ -232,17 +194,13 @@ private fun ExoPlayerView(
     var playing by remember(server.url) { mutableStateOf(true) }
     var playWhenReady by remember(server.url) { mutableStateOf(true) }
     var showControls by remember { mutableStateOf(true) }
-    var retryCount by remember(server.url) { mutableStateOf(0) }
     var gestureLabel by remember { mutableStateOf<String?>(null) }
     var brightness by remember { mutableFloatStateOf(-1f) }
-    var resolvedUrl by remember(server.url) { mutableStateOf<String?>(null) }
-    LaunchedEffect(server.url) { resolvedUrl = Api.resolvePlayUrl(server.url) }
-
-    val player = remember(resolvedUrl) {
+    val player = remember(server.url) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaSource(mediaSource(context, server.copy(url = resolvedUrl ?: server.url)))
+            setMediaSource(mediaSource(context, server))
             playWhenReady = true
-            if (resolvedUrl != null) prepare()
+            prepare()
         }
     }
     DisposableEffect(player) {
@@ -255,20 +213,7 @@ private fun ExoPlayerView(
                 playWhenReady = newPlayWhenReady
             }
             override fun onPlayerError(error: PlaybackException) {
-                // Transient upstream 502/429 used to freeze on a still
-                // frame forever; re-prepare a few times before giving up.
-                if (retryCount < 5) {
-                    retryCount++
-                    android.os.Handler(android.os.Looper.getMainLooper())
-                        .postDelayed({
-                            try {
-                                player.prepare()
-                                player.play()
-                            } catch (_: Exception) { /* released */ }
-                        }, 1500L * retryCount)
-                } else {
-                    onError(error.errorCodeName)
-                }
+                onError(error.errorCodeName)
             }
         }
         player.addListener(listener)
