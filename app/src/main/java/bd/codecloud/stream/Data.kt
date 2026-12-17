@@ -47,7 +47,7 @@ object Prefs {
     val CACHE_CATEGORIES = stringPreferencesKey("cache_categories")
     // Built-in Auto Sync source — app works out of the box, no setup.
     const val DEFAULT_WORKER = "https://codecloud-stream-sync.sojib316.workers.dev"
-    const val DEFAULT_BASE = DEFAULT_WORKER
+    const val DEFAULT_BASE = "https://api.codecloud.bd/stream"
 }
 
 class Store(private val context: Context) {
@@ -113,20 +113,21 @@ object Api {
      *  (edge-cached playlist); if it is unreachable, public backup
      *  playlists are used. Users never configure a server. */
     suspend fun fetchAll(base: String): Triple<List<Channel>, List<String>, Pair<String, String>> {
-        val worker = base.trim().trimEnd('/').takeIf { it.contains("workers.dev") }
-            ?: Prefs.DEFAULT_WORKER
-        workerUrl = worker
+        // Restored working path (pre-build.9): channels + play.php proxy
+        // from the server, resolve+segments same server IP. Worker
+        // playlist index playback was broken (502/still frame).
+        val server = base.trim().trimEnd('/').takeIf { !it.contains("workers.dev") && it.isNotBlank() }
+            ?: Prefs.DEFAULT_BASE
         try {
-            val body = withContext(Dispatchers.IO) {
-                val req = Request.Builder().url("$worker/api/channels")
-                    .header("Accept", "application/x-mpegURL").build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
-                    resp.body?.string() ?: throw RuntimeException("Empty response")
+            val chJson = get(server, "channels")
+            val channels = parseChannels(chJson)
+            if (channels.isNotEmpty()) {
+                val catJson = try { get(server, "categories") } catch (_: Exception) {
+                    JSONObject().put("categories", JSONArray(
+                        channels.map { it.category }.filter { it.isNotBlank() }.distinct())).toString()
                 }
+                return Triple(channels, parseCategories(catJson), chJson to catJson)
             }
-            val channels = parseM3u(body, worker)
-            if (channels.isNotEmpty()) return pack(channels)
         } catch (_: Exception) { /* fall through to backup playlists */ }
         return fetchBackup()
     }
@@ -186,7 +187,7 @@ object Api {
      *  playlist already works keep using it (segment URLs are unwrapped
      *  in the player). */
     suspend fun resolvePlayUrl(url: String): String = withContext(Dispatchers.IO) {
-        if (!url.contains("/play.m3u8?c=")) return@withContext url
+        if (!url.contains("/play.m3u8?c=") || url.contains("play.php")) return@withContext url
         try {
             val req = Request.Builder().url(url)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) " +
@@ -279,7 +280,7 @@ object Api {
                 servers += StreamServer(
                     id = s.optInt("id"),
                     name = s.optString("name").ifBlank { "Server ${j + 1}" },
-                    url = workerPlayUrl(url),
+                    url = url,
                     format = if (url.contains("play.php?gw=", ignoreCase = true)) "hls"
                         else s.optString("format").ifBlank { detectFormat(url) },
                     playable = s.optString("playable")
