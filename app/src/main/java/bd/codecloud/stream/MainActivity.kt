@@ -77,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -709,6 +710,101 @@ fun WatchScreen(
             }
 
             if (!fullscreen) {
+              // Premium channel name + prev/next bar: fixed with the player,
+              // outside the scroll area; only the list below scrolls.
+              Row(
+                  Modifier.fillMaxWidth()
+                      .padding(horizontal = 12.dp, vertical = 10.dp)
+                      .shadow(12.dp, RoundedCornerShape(18.dp))
+                      .clip(RoundedCornerShape(18.dp))
+                      .background(
+                          Brush.linearGradient(
+                              listOf(Color(0xFF16294D), Color(0xFF0B1220))
+                          )
+                      )
+                      .border(1.dp, Gold.copy(0.35f), RoundedCornerShape(18.dp))
+                      .padding(horizontal = 14.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  // Gold-ring logo
+                  Box(
+                      Modifier.size(56.dp)
+                          .clip(CircleShape)
+                          .background(
+                              Brush.sweepGradient(
+                                  listOf(Color(0xFFF6D365), GoldDeep, Color(0xFFF6D365))
+                              )
+                          )
+                          .padding(2.dp)
+                          .clip(CircleShape)
+                          .background(Navy),
+                      contentAlignment = Alignment.Center
+                  ) {
+                      if (current.logo.isNotBlank()) {
+                          AsyncImage(
+                              model = current.logo, contentDescription = current.name,
+                              contentScale = ContentScale.Fit,
+                              modifier = Modifier.size(44.dp).clip(CircleShape)
+                          )
+                      } else {
+                          Text(
+                              current.name.take(3).uppercase(), color = Gold,
+                              fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+                              maxLines = 1
+                          )
+                      }
+                  }
+                  Spacer(Modifier.width(14.dp))
+                  Column(Modifier.weight(1f)) {
+                      Text(
+                          current.name, color = Color.White,
+                          fontWeight = FontWeight.ExtraBold, fontSize = 20.sp,
+                          maxLines = 1, overflow = TextOverflow.Ellipsis
+                      )
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                          if (current.category.isNotBlank()) {
+                              Text(
+                                  current.category, color = Color(0xFFCBD5E1),
+                                  fontSize = 13.sp, maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
+                              Text("  ·  ", color = Muted, fontSize = 13.sp)
+                          }
+                          Text(
+                              "● LIVE", color = LiveGreen, fontSize = 12.sp,
+                              fontWeight = FontWeight.Bold
+                          )
+                      }
+                  }
+                  IconButton(
+                      onClick = { step(-1) }, enabled = order.size > 1,
+                      modifier = Modifier.size(48.dp).clip(CircleShape)
+                          .background(Color.White.copy(0.08f))
+                          .border(1.dp, Gold.copy(0.6f), CircleShape)
+                  ) {
+                      Icon(
+                          Icons.Filled.SkipPrevious, "Previous channel",
+                          tint = Color(0xFFF6D365), modifier = Modifier.size(24.dp)
+                      )
+                  }
+                  Spacer(Modifier.width(10.dp))
+                  IconButton(
+                      onClick = { step(1) }, enabled = order.size > 1,
+                      modifier = Modifier.size(56.dp)
+                          .shadow(10.dp, CircleShape)
+                          .clip(CircleShape)
+                          .background(
+                              Brush.linearGradient(
+                                  listOf(Color(0xFFF6D365), GoldDeep)
+                              )
+                          )
+                  ) {
+                      Icon(
+                          Icons.Filled.SkipNext, "Next channel",
+                          tint = Navy, modifier = Modifier.size(28.dp)
+                      )
+                  }
+              }
               Column(
                 Modifier.weight(1f).fillMaxWidth()
                     .verticalScroll(rememberScrollState())
@@ -727,39 +823,6 @@ fun WatchScreen(
                     ) { Text(if (bn) "আবার চেষ্টা করো" else "Retry") }
                 }
 
-
-                // Channel info + previous/next (same-category order, wraps).
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (current.logo.isNotBlank()) {
-                        AsyncImage(
-                            model = current.logo, contentDescription = current.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
-                        )
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(current.name, color = Color.White, fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (current.category.isNotBlank())
-                            Text(current.category, color = Muted, fontSize = 12.sp, maxLines = 1)
-                    }
-                    IconButton(
-                        onClick = { step(-1) }, enabled = order.size > 1,
-                        modifier = Modifier.clip(CircleShape)
-                            .background(Color(0xFF1D2C47))
-                            .border(1.dp, Gold.copy(0.4f), CircleShape)
-                    ) { Icon(Icons.Filled.SkipPrevious, "Previous channel", tint = Gold) }
-                    Spacer(Modifier.width(10.dp))
-                    IconButton(
-                        onClick = { step(1) }, enabled = order.size > 1,
-                        modifier = Modifier.clip(CircleShape)
-                            .background(Brush.horizontalGradient(listOf(GoldDeep, Color(0xFFF6D987))))
-                    ) { Icon(Icons.Filled.SkipNext, "Next channel", tint = Navy) }
-                }
 
                 if (current.servers.size > 1) {
                     Text(
