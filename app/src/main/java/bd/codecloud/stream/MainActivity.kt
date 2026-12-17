@@ -647,8 +647,8 @@ fun WatchScreen(
 
     NavyBackground {
         // Fixed layout: header + player stay pinned at the top and the
-        // footer stays pinned at the bottom; only the middle section
-        // (info / servers / more channels) scrolls.
+        // footer stays pinned at the bottom; name/buttons below player fixed,
+        // only the more-channels list scrolls.
         Column(Modifier.fillMaxSize()) {
             if (!fullscreen) {
                 Row(
@@ -709,10 +709,9 @@ fun WatchScreen(
             }
 
             if (!fullscreen) {
-              Column(
-                Modifier.weight(1f).fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-              ) {
+              // Fixed below player: notice/retry, channel name + prev/next
+              // buttons and server selector never scroll away.
+              Column(Modifier.fillMaxWidth()) {
                 notice?.let {
                     Text(
                         it, color = Color(0xFFFFD27D), fontSize = 13.sp,
@@ -789,6 +788,12 @@ fun WatchScreen(
                     }
                 }
 
+              } // end fixed below-player section
+              // Only the channel list below scrolls.
+              Column(
+                Modifier.weight(1f).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+              ) {
                 if (current.description.isNotBlank()) {
                     Text(
                         current.description, color = Muted, fontSize = 13.sp,
