@@ -99,13 +99,13 @@ private fun mediaSource(context: Context, server: StreamServer): MediaSource {
             "mpegts" -> setMimeType(MimeTypes.VIDEO_MP2T)
         }
     }.build()
-    val dataFactory = DefaultDataSource.Factory(context)
+    val httpFactory = DefaultDataSource.Factory(context)
     return when (server.format) {
-        "hls" -> HlsMediaSource.Factory(dataFactory).createMediaSource(item)
-        "dash" -> DashMediaSource.Factory(dataFactory).createMediaSource(item)
+        "hls" -> HlsMediaSource.Factory(httpFactory).createMediaSource(item)
+        "dash" -> DashMediaSource.Factory(httpFactory).createMediaSource(item)
         "rtsp" -> RtspMediaSource.Factory().createMediaSource(item)
         "rtmp" -> ProgressiveMediaSource.Factory(RtmpDataSource.Factory()).createMediaSource(item)
-        else -> ProgressiveMediaSource.Factory(dataFactory).createMediaSource(item)
+        else -> ProgressiveMediaSource.Factory(httpFactory).createMediaSource(item)
     }
 }
 
@@ -192,10 +192,10 @@ private fun ExoPlayerView(
     val activity = context as? Activity
     var buffering by remember(server.url) { mutableStateOf(true) }
     var playing by remember(server.url) { mutableStateOf(true) }
-    var playWhenReady by remember(server.url) { mutableStateOf(true) }
     var showControls by remember { mutableStateOf(true) }
     var gestureLabel by remember { mutableStateOf<String?>(null) }
     var brightness by remember { mutableFloatStateOf(-1f) }
+
     val player = remember(server.url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaSource(mediaSource(context, server))
@@ -209,30 +209,16 @@ private fun ExoPlayerView(
                 buffering = state == Player.STATE_BUFFERING
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onPlayWhenReadyChanged(newPlayWhenReady: Boolean, reason: Int) {
-                playWhenReady = newPlayWhenReady
-            }
             override fun onPlayerError(error: PlaybackException) {
                 onError(error.errorCodeName)
             }
         }
         player.addListener(listener)
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             player.removeListener(listener)
             player.release()
-        }
-    }
-    // Keep the screen on while playback is intended (incl. buffering);
-    // clear it when the user pauses or leaves the watch page.
-    DisposableEffect(playWhenReady) {
-        val window = activity?.window
-        if (playWhenReady) {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -383,15 +369,6 @@ private fun ExoPlayerView(
 
 @Composable
 private fun WebEmbedView(server: StreamServer) {
-    val activity = LocalContext.current as? Activity
-    // Embedded players autoplay, incl. fullscreen: keep screen on,
-    // clear when leaving the watch page.
-    DisposableEffect(server.url) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {

@@ -113,14 +113,12 @@ object Api {
      *  (edge-cached playlist); if it is unreachable, public backup
      *  playlists are used. Users never configure a server. */
     suspend fun fetchAll(base: String): Triple<List<Channel>, List<String>, Pair<String, String>> {
-        // Worker-default path (build.9/10): channels come straight from
-        // the built-in Auto Sync Worker playlist and play via its
-        // /play.m3u8 links. No server setup for users.
-        val worker = base.trim().trimEnd('/')
-            .takeIf { it.contains("workers.dev") } ?: Prefs.DEFAULT_WORKER
+        val worker = base.trim().trimEnd('/').takeIf { it.contains("workers.dev") }
+            ?: Prefs.DEFAULT_WORKER
+        workerUrl = worker
         try {
             val body = withContext(Dispatchers.IO) {
-                val req = Request.Builder().url(worker + "/api/channels")
+                val req = Request.Builder().url("$worker/api/channels")
                     .header("Accept", "application/x-mpegURL").build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
@@ -231,7 +229,7 @@ object Api {
                 servers += StreamServer(
                     id = s.optInt("id"),
                     name = s.optString("name").ifBlank { "Server ${j + 1}" },
-                    url = url,
+                    url = workerPlayUrl(url),
                     format = if (url.contains("play.php?gw=", ignoreCase = true)) "hls"
                         else s.optString("format").ifBlank { detectFormat(url) },
                     playable = s.optString("playable")
