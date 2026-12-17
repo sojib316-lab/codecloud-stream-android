@@ -177,6 +177,56 @@ object Api {
             worker.trimEnd('/') + "/play.m3u8?c=" + token else line
     }
 
+    /** Regression fix (build.9/10): the Worker's /play.m3u8?c=<index>
+     *  returns 502 for most channels (its fallback calls a wrong upstream
+     *  endpoint), whereas previous builds played via a server-side proxy.
+     *  The 502 body carries the upstream host + gw token, so resolve it
+     *  directly from this device: the returned link is IP-bound to the
+     *  caller, which is exactly this phone. Channels whose Worker
+     *  playlist already works keep using it (segment URLs are unwrapped
+     *  in the player). */
+    suspend fun resolvePlayUrl(url: String): String = withContext(Dispatchers.IO) {
+        if (!url.contains("/play.m3u8?c=")) return@withContext url
+        try {
+            val req = Request.Builder().url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) " +
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+                .build()
+            val (code, body) = client.newCall(req).execute().use { resp ->
+                resp.code to (resp.body?.string() ?: "")
+            }
+            if (code in 200..299 && body.contains("#EXTM3U")) return@withContext url
+            val m = Regex("""(https://[^/\\"]+)/hls\?c=([A-Za-z0-9_\-]+)""").find(body)
+                ?: return@withContext url
+            val host = m.groupValues[1]
+            val token = m.groupValues[2]
+            // Some upstream hosts exhaust their daily quota (429/1027);
+            // the same token resolves on the sibling hosts, so try them.
+            val candidates = (listOf(host) + listOf("e", "b", "c", "d").map {
+                host.replace(Regex("limon-[a-z]\\."), "limon-$it.")
+            }).distinct()
+            for (candidate in candidates) {
+                try {
+                    val playReq = Request.Builder().url("$candidate/api/play?c=$token")
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) " +
+                            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+                        .header("Origin", "https://limon-iptv-pro.pages.dev")
+                        .header("Referer", "https://limon-iptv-pro.pages.dev/")
+                        .build()
+                    val resolved = client.newCall(playReq).execute().use { resp ->
+                        if (!resp.isSuccessful) null
+                        else JSONObject(resp.body?.string() ?: "")
+                            .optString("url").takeIf { it.startsWith("https://") }
+                    }
+                    if (resolved != null) return@withContext resolved
+                } catch (_: Exception) { /* try next host */ }
+            }
+            url
+        } catch (_: Exception) {
+            url
+        }
+    }
+
     fun parseM3u(content: String, worker: String = Prefs.DEFAULT_WORKER): List<Channel> {
         val out = mutableListOf<Channel>()
         var name = ""; var logo = ""; var group = ""
