@@ -101,10 +101,84 @@ object Api {
         }
     }
 
+    // Public backup playlists: if the configured server is unreachable,
+    // the app still shows channels from these instead of an empty list.
+    private val BACKUP_PLAYLISTS = listOf(
+        "https://iptv-org.github.io/iptv/countries/bd.m3u",
+        "https://iptv-org.github.io/iptv/languages/ben.m3u"
+    )
+
     suspend fun fetchAll(base: String): Triple<List<Channel>, List<String>, Pair<String, String>> {
-        val chJson = get(base, "channels")
-        val catJson = get(base, "categories")
-        return Triple(parseChannels(chJson), parseCategories(catJson), chJson to catJson)
+        try {
+            val chJson = get(base, "channels")
+            val catJson = get(base, "categories")
+            val channels = parseChannels(chJson)
+            if (channels.isNotEmpty()) {
+                return Triple(channels, parseCategories(catJson), chJson to catJson)
+            }
+        } catch (_: Exception) { /* fall through to backup playlists */ }
+        return fetchBackup()
+    }
+
+    private suspend fun fetchBackup(): Triple<List<Channel>, List<String>, Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            val channels = mutableListOf<Channel>()
+            val seen = mutableSetOf<String>()
+            for (url in BACKUP_PLAYLISTS) {
+                try {
+                    val req = Request.Builder().url(url).build()
+                    val body = client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) "" else resp.body?.string() ?: ""
+                    }
+                    for (ch in parseM3u(body)) {
+                        val key = ch.servers.firstOrNull()?.url ?: ch.slug
+                        if (seen.add(key)) channels += ch
+                    }
+                } catch (_: Exception) { /* try next backup */ }
+            }
+            if (channels.isEmpty()) throw RuntimeException("Server and backup playlists unreachable")
+            val categories = channels.map { it.category }.filter { it.isNotBlank() }.distinct()
+            // Synthesize cache JSON in the API shape so offline cache works.
+            val arr = JSONArray()
+            channels.forEach { ch ->
+                val srv = JSONArray()
+                ch.servers.forEach { s -> srv.put(JSONObject()
+                    .put("id", s.id).put("name", s.name).put("url", s.url)
+                    .put("format", s.format).put("playable", s.playable)) }
+                arr.put(JSONObject().put("id", ch.id).put("name", ch.name)
+                    .put("slug", ch.slug).put("logo", ch.logo)
+                    .put("category", ch.category).put("description", ch.description)
+                    .put("enabled", true).put("servers", srv))
+            }
+            val chJson = JSONObject().put("channels", arr).toString()
+            val catJson = JSONObject().put("categories", JSONArray(categories)).toString()
+            Triple(channels, categories, chJson to catJson)
+        }
+
+    fun parseM3u(content: String): List<Channel> {
+        val out = mutableListOf<Channel>()
+        var name = ""; var logo = ""; var group = ""
+        for (raw in content.lineSequence()) {
+            val line = raw.trim()
+            when {
+                line.startsWith("#EXTINF") -> {
+                    logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1) ?: ""
+                    group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1) ?: ""
+                    name = line.substringAfterLast(',').trim()
+                }
+                line.startsWith("http") && name.isNotBlank() -> {
+                    val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-")
+                        .trim('-').ifBlank { "channel" } + "-" + (out.size + 1)
+                    out += Channel(
+                        id = out.size + 1, name = name, slug = slug, logo = logo,
+                        category = group.ifBlank { "Bangladesh" }, description = "",
+                        servers = listOf(StreamServer(1, "Server 1", line, detectFormat(line), ""))
+                    )
+                    name = ""; logo = ""; group = ""
+                }
+            }
+        }
+        return out
     }
 
     /** If an Auto Sync Worker URL is set, play gw channels via the Worker
