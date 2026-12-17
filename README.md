@@ -1,8 +1,9 @@
 # CodeCloudBD Stream — Android App
 
 **Live TV / streaming platform — most reliable TV portal.**
-Premium navy/gold Android app for the CodeCloudBD Stream backend
-(live at https://api.codecloud.bd/stream/).
+Premium navy/gold Android app for a self-hosted CodeCloudBD Stream
+backend. Anyone can use it with their own server: set your server
+address in the app's Settings after installing.
 
 Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
 
@@ -19,8 +20,9 @@ Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
 - Player screen: channel info with ⏮ ⏭ previous/next channel buttons
   (same-category order, wraps around) and an "আরো চ্যানেল" (more
   channels) grid below — tapping switches channel in place
-- Watch screen with server selector and **automatic failover** to the next
-  server on playback error
+- Watch screen: player fixed at the top and footer fixed at the
+  bottom — only the middle channel list scrolls; server selector with
+  **automatic failover** to the next server on playback error
 - Fullscreen landscape player with gestures: left side = brightness,
   right side = volume, horizontal = seek; tap toggles controls
 - Picture-in-Picture support
@@ -28,7 +30,8 @@ Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
 - Offline: last fetched channels are cached; if the server is unreachable
   the app shows cached channels with a clear retry banner — never a blank
   screen
-- Configurable API base in Settings (default `https://api.codecloud.bd/stream`)
+- Configurable server address in Settings (placeholder
+  `https://your-server.example/stream` — replace with your own server)
 - Gentle fade + subtle scale screen transitions only (no slide animations)
 - Bengali exit confirmation on root Back; inner screens go back;
   player Back exits fullscreen first

@@ -39,12 +39,14 @@ val Context.dataStore by preferencesDataStore(name = "stream_prefs")
 
 object Prefs {
     val API_BASE = stringPreferencesKey("api_base")
+    val WORKER_URL = stringPreferencesKey("worker_url")
     val LANG_BN = booleanPreferencesKey("lang_bn")
     val FAVORITES = stringSetPreferencesKey("favorites")
     val RECENT = stringPreferencesKey("recent") // comma-separated slugs, newest first
     val CACHE_CHANNELS = stringPreferencesKey("cache_channels")
     val CACHE_CATEGORIES = stringPreferencesKey("cache_categories")
-    const val DEFAULT_BASE = "https://api.codecloud.bd/stream"
+    // Generic placeholder — each user sets their own server in Settings.
+    const val DEFAULT_BASE = "https://your-server.example/stream"
 }
 
 class Store(private val context: Context) {
@@ -56,6 +58,8 @@ class Store(private val context: Context) {
     }
 
     suspend fun setApiBase(v: String) = context.dataStore.edit { it[Prefs.API_BASE] = v.trim().trimEnd('/') }
+    val workerUrl: Flow<String> = context.dataStore.data.map { it[Prefs.WORKER_URL] ?: "" }
+    suspend fun setWorkerUrl(v: String) = context.dataStore.edit { it[Prefs.WORKER_URL] = v.trim().trimEnd('/') }
     suspend fun setLangBn(v: Boolean) = context.dataStore.edit { it[Prefs.LANG_BN] = v }
 
     suspend fun toggleFavorite(slug: String) = context.dataStore.edit {
@@ -103,6 +107,16 @@ object Api {
         return Triple(parseChannels(chJson), parseCategories(catJson), chJson to catJson)
     }
 
+    /** If an Auto Sync Worker URL is set, play gw channels via the Worker
+     *  (edge-cached resolve) instead of the PHP proxy. */
+    var workerUrl: String = ""
+    fun workerPlayUrl(url: String): String {
+        val w = workerUrl.trim().trimEnd('/')
+        if (w.isBlank()) return url
+        val m = Regex("play\\.php\\?gw=([^&]+)").find(url) ?: return url
+        return w + "/play.m3u8?c=" + m.groupValues[1]
+    }
+
     fun parseChannels(json: String): List<Channel> {
         val arr = JSONObject(json).optJSONArray("channels") ?: JSONArray()
         val out = mutableListOf<Channel>()
@@ -118,7 +132,7 @@ object Api {
                 servers += StreamServer(
                     id = s.optInt("id"),
                     name = s.optString("name").ifBlank { "Server ${j + 1}" },
-                    url = url,
+                    url = workerPlayUrl(url),
                     format = if (url.contains("play.php?gw=", ignoreCase = true)) "hls"
                         else s.optString("format").ifBlank { detectFormat(url) },
                     playable = s.optString("playable")
