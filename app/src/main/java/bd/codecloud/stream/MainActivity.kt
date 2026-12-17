@@ -209,7 +209,7 @@ fun StreamApp() {
     val scope = rememberCoroutineScope()
 
     val apiBase by store.apiBase.collectAsState(initial = Prefs.DEFAULT_BASE)
-    val workerUrl by store.workerUrl.collectAsState(initial = "")
+    val workerUrl by store.workerUrl.collectAsState(initial = Prefs.DEFAULT_WORKER)
     Api.workerUrl = workerUrl
     val bn by store.langBn.collectAsState(initial = false)
     val favorites by store.favorites.collectAsState(initial = emptySet())
@@ -862,57 +862,15 @@ fun SettingsScreen(
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        if (bn) "সার্ভার ঠিকানা (API Base)" else "Server address (API base)",
+                        if (bn) "Auto Sync চালু আছে" else "Auto Sync is on",
                         color = Color.White, fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = base, onValueChange = { base = it },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFF22365A),
-                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                            cursorColor = Gold
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = { saving = true; onSaveBase(base) },
-                        enabled = !saving && base.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Navy),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (saving) CircularProgressIndicator(Modifier.size(18.dp), color = Navy, strokeWidth = 2.dp)
-                        else Text(if (bn) "সেভ করে রিলোড" else "Save & reload", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        if (bn) "Auto Sync Worker ঠিকানা (ঐচ্ছিক)" else "Auto Sync Worker URL (optional)",
-                        color = Color.White, fontWeight = FontWeight.SemiBold
+                        if (bn) "কোনো সেটআপ লাগবে না — চ্যানেল নিজে নিজে আপডেট হবে।"
+                        else "No setup needed — channels update automatically.",
+                        color = Muted, fontSize = 13.sp
                     )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = worker, onValueChange = { worker = it },
-                        singleLine = true,
-                        placeholder = { Text("https://…workers.dev", color = Muted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFF22365A),
-                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                            cursorColor = Gold
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = { onSaveWorker(worker) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Navy),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (bn) "সেভ" else "Save", fontWeight = FontWeight.Bold) }
                 }
             }
             Spacer(Modifier.height(14.dp))

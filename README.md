@@ -1,9 +1,9 @@
 # CodeCloud.BD Stream — Android App
 
 **Live TV / streaming platform — most reliable TV portal.**
-Premium navy/gold Android app for a self-hosted CodeCloud.BD Stream
-backend. Anyone can use it with their own server: set your server
-address in the app's Settings after installing.
+Premium navy/gold Android app. Works out of the box for everyone:
+channels load automatically via built-in Auto Sync — no server
+address or setup needed after installing.
 
 Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
 
@@ -30,8 +30,8 @@ Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
 - Offline: last fetched channels are cached; if the server is unreachable
   the app shows cached channels with a clear retry banner — never a blank
   screen
-- Configurable server address in Settings (placeholder
-  `https://your-server.example/stream` — replace with your own server)
+- Built-in Auto Sync (edge-cached) with public backup playlists as
+  fallback — users never configure a server
 - Gentle fade + subtle scale screen transitions only (no slide animations)
 - Bengali exit confirmation on root Back; inner screens go back;
   player Back exits fullscreen first
@@ -52,10 +52,10 @@ Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
 
 ## Backend API
 
-Uses the PHP backend's REST API in the rewrite-free form
-(`api.php?path=channels`, `api.php?path=categories`) so it works on shared
-hosting even when pretty-URL rewrite is unavailable. Channel objects carry
-per-server `format` hints used to pick the player engine.
+Channels come from the built-in Auto Sync gateway playlist
+(`/api/channels`, edge-cached) and play links resolve through it
+(`/play.m3u8?c=…`); if the gateway is unreachable the app falls back
+to public backup playlists, then to the offline cache.
 
 ## Build
 
@@ -88,5 +88,4 @@ build-apk.yml       GitHub Actions APK builder (copy in .github/workflows/)
   Play Store distribution and keep it safe (losing it breaks updates).
 - Stream URLs are public by design (same as the web portal).
 - M3U file import is intentionally not in the app — channels are managed
-  centrally in the web admin panel (M3U import lives there), so the app
-  always shows the same catalogue.
+  centrally by Auto Sync, so the app always shows the same catalogue.

@@ -45,8 +45,9 @@ object Prefs {
     val RECENT = stringPreferencesKey("recent") // comma-separated slugs, newest first
     val CACHE_CHANNELS = stringPreferencesKey("cache_channels")
     val CACHE_CATEGORIES = stringPreferencesKey("cache_categories")
-    // Generic placeholder — each user sets their own server in Settings.
-    const val DEFAULT_BASE = "https://your-server.example/stream"
+    // Built-in Auto Sync source — app works out of the box, no setup.
+    const val DEFAULT_WORKER = "https://codecloud-stream-sync.sojib316.workers.dev"
+    const val DEFAULT_BASE = DEFAULT_WORKER
 }
 
 class Store(private val context: Context) {
@@ -58,7 +59,7 @@ class Store(private val context: Context) {
     }
 
     suspend fun setApiBase(v: String) = context.dataStore.edit { it[Prefs.API_BASE] = v.trim().trimEnd('/') }
-    val workerUrl: Flow<String> = context.dataStore.data.map { it[Prefs.WORKER_URL] ?: "" }
+    val workerUrl: Flow<String> = context.dataStore.data.map { it[Prefs.WORKER_URL]?.takeIf { v -> v.isNotBlank() } ?: Prefs.DEFAULT_WORKER }
     suspend fun setWorkerUrl(v: String) = context.dataStore.edit { it[Prefs.WORKER_URL] = v.trim().trimEnd('/') }
     suspend fun setLangBn(v: Boolean) = context.dataStore.edit { it[Prefs.LANG_BN] = v }
 
@@ -108,16 +109,44 @@ object Api {
         "https://iptv-org.github.io/iptv/languages/ben.m3u"
     )
 
+    /** Out of the box: channels come from the built-in Auto Sync Worker
+     *  (edge-cached playlist); if it is unreachable, public backup
+     *  playlists are used. Users never configure a server. */
     suspend fun fetchAll(base: String): Triple<List<Channel>, List<String>, Pair<String, String>> {
+        val worker = base.trim().trimEnd('/').takeIf { it.contains("workers.dev") }
+            ?: Prefs.DEFAULT_WORKER
+        workerUrl = worker
         try {
-            val chJson = get(base, "channels")
-            val catJson = get(base, "categories")
-            val channels = parseChannels(chJson)
-            if (channels.isNotEmpty()) {
-                return Triple(channels, parseCategories(catJson), chJson to catJson)
+            val body = withContext(Dispatchers.IO) {
+                val req = Request.Builder().url("$worker/api/channels")
+                    .header("Accept", "application/x-mpegURL").build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
+                    resp.body?.string() ?: throw RuntimeException("Empty response")
+                }
             }
+            val channels = parseM3u(body, worker)
+            if (channels.isNotEmpty()) return pack(channels)
         } catch (_: Exception) { /* fall through to backup playlists */ }
         return fetchBackup()
+    }
+
+    private fun pack(channels: List<Channel>): Triple<List<Channel>, List<String>, Pair<String, String>> {
+        val categories = channels.map { it.category }.filter { it.isNotBlank() }.distinct()
+        val arr = JSONArray()
+        channels.forEach { ch ->
+            val srv = JSONArray()
+            ch.servers.forEach { s -> srv.put(JSONObject()
+                .put("id", s.id).put("name", s.name).put("url", s.url)
+                .put("format", s.format).put("playable", s.playable)) }
+            arr.put(JSONObject().put("id", ch.id).put("name", ch.name)
+                .put("slug", ch.slug).put("logo", ch.logo)
+                .put("category", ch.category).put("description", ch.description)
+                .put("enabled", true).put("servers", srv))
+        }
+        val chJson = JSONObject().put("channels", arr).toString()
+        val catJson = JSONObject().put("categories", JSONArray(categories)).toString()
+        return Triple(channels, categories, chJson to catJson)
     }
 
     private suspend fun fetchBackup(): Triple<List<Channel>, List<String>, Pair<String, String>> =
@@ -136,26 +165,19 @@ object Api {
                     }
                 } catch (_: Exception) { /* try next backup */ }
             }
-            if (channels.isEmpty()) throw RuntimeException("Server and backup playlists unreachable")
-            val categories = channels.map { it.category }.filter { it.isNotBlank() }.distinct()
-            // Synthesize cache JSON in the API shape so offline cache works.
-            val arr = JSONArray()
-            channels.forEach { ch ->
-                val srv = JSONArray()
-                ch.servers.forEach { s -> srv.put(JSONObject()
-                    .put("id", s.id).put("name", s.name).put("url", s.url)
-                    .put("format", s.format).put("playable", s.playable)) }
-                arr.put(JSONObject().put("id", ch.id).put("name", ch.name)
-                    .put("slug", ch.slug).put("logo", ch.logo)
-                    .put("category", ch.category).put("description", ch.description)
-                    .put("enabled", true).put("servers", srv))
-            }
-            val chJson = JSONObject().put("channels", arr).toString()
-            val catJson = JSONObject().put("categories", JSONArray(categories)).toString()
-            Triple(channels, categories, chJson to catJson)
+            if (channels.isEmpty()) throw RuntimeException("Auto Sync and backup playlists unreachable")
+            pack(channels)
         }
 
-    fun parseM3u(content: String): List<Channel> {
+    /** Playlist play links carrying a token are resolved through the
+     *  Auto Sync Worker; direct stream URLs pass through unchanged. */
+    fun playUrl(line: String, worker: String = Prefs.DEFAULT_WORKER): String {
+        val token = Regex("[?&](?:c|gw)=([^&\\s]+)").find(line)?.groupValues?.get(1)
+        return if (token != null && (line.contains("/api/play") || line.contains("play.php") || line.contains("gw=")))
+            worker.trimEnd('/') + "/play.m3u8?c=" + token else line
+    }
+
+    fun parseM3u(content: String, worker: String = Prefs.DEFAULT_WORKER): List<Channel> {
         val out = mutableListOf<Channel>()
         var name = ""; var logo = ""; var group = ""
         for (raw in content.lineSequence()) {
@@ -172,7 +194,8 @@ object Api {
                     out += Channel(
                         id = out.size + 1, name = name, slug = slug, logo = logo,
                         category = group.ifBlank { "Bangladesh" }, description = "",
-                        servers = listOf(StreamServer(1, "Server 1", line, detectFormat(line), ""))
+                        servers = listOf(StreamServer(1, "Auto Sync", playUrl(line, worker),
+                            if (playUrl(line, worker).contains("/play.m3u8")) "hls" else detectFormat(line), ""))
                     )
                     name = ""; logo = ""; group = ""
                 }
@@ -183,7 +206,7 @@ object Api {
 
     /** If an Auto Sync Worker URL is set, play gw channels via the Worker
      *  (edge-cached resolve) instead of the PHP proxy. */
-    var workerUrl: String = ""
+    var workerUrl: String = Prefs.DEFAULT_WORKER
     fun workerPlayUrl(url: String): String {
         val w = workerUrl.trim().trimEnd('/')
         if (w.isBlank()) return url
