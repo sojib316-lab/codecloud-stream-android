@@ -26,7 +26,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -450,6 +452,11 @@ fun HomeScreen(
         m
     }
     val showList = query.isNotBlank() || tab == 1 || category != null
+    // Separate scroll states: home (categories) keeps its position when returning,
+    // while each category / Saved / search list starts fresh at the top.
+    // (One shared LazyColumn carried the home scroll index into the channel list.)
+    val homeListState = rememberLazyListState()
+    val channelListState = remember(category, tab, query.isNotBlank()) { LazyListState() }
 
     Column(Modifier.fillMaxSize().background(bg)) {
         if (!fullscreen) {
@@ -562,7 +569,8 @@ fun HomeScreen(
 
             // Lazy list below (lag fix: only visible rows compose; was verticalScroll with all rows)
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+                state = if (showList) channelListState else homeListState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
             ) {
                 notice?.let { n -> item(key = "notice") { Text(n, color = Coral, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) } }
