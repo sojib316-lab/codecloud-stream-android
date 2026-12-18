@@ -279,8 +279,8 @@ fun FacebookNoticeDialog(bn: Boolean, onDismiss: () -> Unit) {
 /** Fixed footer credit, always visible at the bottom (outside scroll). */
 @Composable
 fun FixedFooter(bg: Color, sub: Color) {
-    Box(Modifier.fillMaxWidth().background(bg).padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-        Text("Made With Love By: Sojib Khan", color = sub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    Box(Modifier.fillMaxWidth().background(bg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Text("Made With Love By: Sojib Khan", color = sub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
 
@@ -475,7 +475,7 @@ fun HomeScreen(
                 ),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(46.dp).shadow(3.dp, RoundedCornerShape(999.dp))
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
         // Pinned player: promo until a channel is selected
@@ -510,9 +510,9 @@ fun HomeScreen(
         if (!fullscreen) {
             // Now playing bar
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)
                     .shadow(5.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(card)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (current != null && current.logo.isNotBlank()) {
