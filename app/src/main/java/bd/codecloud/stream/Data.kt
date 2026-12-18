@@ -74,6 +74,8 @@ class Store(private val context: Context) {
         it[Prefs.RECENT] = (listOf(slug) + cur).take(20).joinToString(",")
     }
 
+    suspend fun clearRecent() = context.dataStore.edit { it[Prefs.RECENT] = "" }
+
     suspend fun saveCache(channelsJson: String, categoriesJson: String) = context.dataStore.edit {
         it[Prefs.CACHE_CHANNELS] = channelsJson
         it[Prefs.CACHE_CATEGORIES] = categoriesJson

@@ -175,6 +175,8 @@ fun StreamPlayer(
             Engine.WEB_EMBED -> WebEmbedView(server)
             Engine.UNSUPPORTED -> UnsupportedView(server, bn)
         }
+        // CodeCloud.BD watermark: always on top, including fullscreen.
+        Watermark(Modifier.align(Alignment.TopStart))
     }
 }
 
