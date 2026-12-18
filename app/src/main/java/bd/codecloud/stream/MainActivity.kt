@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
+import android.util.Base64InputStream
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -24,12 +25,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -58,6 +58,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -123,7 +125,6 @@ fun SplashScreen() {
                 Row {
                     Text("CodeCloud", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     Text(".BD", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Gold)
-                    Text(" Stream", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.width(120.dp).height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Gold, Color.Transparent))))
@@ -158,6 +159,7 @@ fun StreamApp() {
     var loadError by remember { mutableStateOf<String?>(null) }
     var usingCache by remember { mutableStateOf(false) }
     var showExit by remember { mutableStateOf(false) }
+    var showNotice by remember { mutableStateOf(true) }
     var dark by remember { mutableStateOf(false) }
 
     suspend fun load(base: String) {
@@ -188,6 +190,10 @@ fun StreamApp() {
 
     BackHandler(enabled = screen == Screen.Home) { showExit = true }
     BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+
+    if (showNotice) {
+        FacebookNoticeDialog(bn = bn, onDismiss = { showNotice = false })
+    }
 
     if (showExit) {
         AlertDialog(
@@ -220,6 +226,64 @@ fun StreamApp() {
     }
 }
 
+/** Small logo with bounded decode size + cache: avoids full-size bitmaps in lists (lag fix). */
+@Composable
+fun ChannelLogo(url: String, name: String, sizeDp: Int, radiusDp: Int) {
+    val context = LocalContext.current
+    val request = remember(url, sizeDp) {
+        ImageRequest.Builder(context).data(url).size(sizeDp * 3).crossfade(false).build()
+    }
+    AsyncImage(request, name, contentScale = ContentScale.Fit, modifier = Modifier.size(sizeDp.dp).clip(RoundedCornerShape(radiusDp.dp)))
+}
+
+/** Small (not fullscreen) Facebook join notice shown on app open. */
+@Composable
+fun FacebookNoticeDialog(bn: Boolean, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier.widthIn(max = 330.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(22.dp)
+        ) {
+            Icon(
+                Icons.Filled.Close, "Close", tint = Color(0xFF9A8F85),
+                modifier = Modifier.align(Alignment.TopEnd).size(24.dp).clickable { onDismiss() }
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.size(56.dp).clip(CircleShape).background(Color(0xFF1877F2)), contentAlignment = Alignment.Center) {
+                    Text("f", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("CodeCloud.BD", color = Color(0xFF171717), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (bn) "আমাদের Facebook Page-এ জয়েন করুন\nসব আপডেট সবার আগে পেতে।" else "Join our Facebook Page\nto get every update first.",
+                    color = Color(0xFF666666), fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp
+                )
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = {
+                        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FACEBOOK_PAGE))) } catch (_: Exception) {}
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1877F2)),
+                    shape = RoundedCornerShape(15.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) {
+                    Text(if (bn) "Facebook Page-এ জয়েন করুন" else "Join Facebook Page", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+}
+
+/** Fixed footer credit, always visible at the bottom (outside scroll). */
+@Composable
+fun FixedFooter(bg: Color, sub: Color) {
+    Box(Modifier.fillMaxWidth().background(bg).padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+        Text("Made With Love By: Sojib Khan", color = sub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
+}
+
 /** Promo video bundled as base64 text asset (snapshot-safe), decoded once to cache. Autoplays muted, loops. */
 @Composable
 fun PromoPlayer(reloadKey: Int, modifier: Modifier = Modifier) {
@@ -230,8 +294,12 @@ fun PromoPlayer(reloadKey: Int, modifier: Modifier = Modifier) {
         file = withContext(Dispatchers.IO) {
             val out = File(context.cacheDir, "codecloud-promo.mp4")
             if (!out.exists() || out.length() == 0L) {
-                val b64 = context.assets.open("promo.b64").bufferedReader().readText()
-                out.writeBytes(Base64.decode(b64, Base64.DEFAULT))
+                // Stream-decode once to cache; never load the whole base64 into memory.
+                val tmp = File(context.cacheDir, "codecloud-promo.tmp")
+                Base64InputStream(context.assets.open("promo.b64"), Base64.DEFAULT).use { input ->
+                    tmp.outputStream().buffered().use { output -> input.copyTo(output, 64 * 1024) }
+                }
+                if (!tmp.renameTo(out)) { tmp.copyTo(out, overwrite = true); tmp.delete() }
             }
             out
         }
@@ -282,14 +350,18 @@ fun PromoPlayer(reloadKey: Int, modifier: Modifier = Modifier) {
 @Composable
 fun Watermark(modifier: Modifier = Modifier) {
     Row(
-        modifier.padding(start = 12.dp, top = 10.dp).alpha(0.55f),
+        modifier.padding(start = 12.dp, top = 10.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xD9111827))
+            .border(1.dp, Gold.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(LogoBlue), contentAlignment = Alignment.Center) {
-            Text("▶", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(Brush.linearGradient(listOf(Color(0xFF3B82F6), LogoBlue))), contentAlignment = Alignment.Center) {
+            Text("▶", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
         }
-        Spacer(Modifier.width(5.dp))
-        Text("CodeCloud.BD", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(6.dp))
+        Text("CodeCloud.BD", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -346,34 +418,42 @@ fun HomeScreen(
 
     BackHandler(enabled = category != null && !fullscreen) { category = null }
 
-    val recentChannels = recent.mapNotNull { slug -> channels.firstOrNull { it.slug == slug } }
-    val listChannels = when {
-        query.isNotBlank() -> channels.filter { it.name.contains(query, true) || it.category.contains(query, true) }
-        tab == 1 -> channels.filter { it.slug in favorites }
-        category != null -> channels.filter { it.category == category }
-        else -> emptyList()
+    val bySlug = remember(channels) { channels.associateBy { it.slug } }
+    val recentChannels = remember(recent, bySlug) { recent.mapNotNull { bySlug[it] } }
+    val listChannels = remember(channels, query, tab, category, favorites) {
+        when {
+            query.isNotBlank() -> channels.filter { it.name.contains(query, true) || it.category.contains(query, true) }
+            tab == 1 -> channels.filter { it.slug in favorites }
+            category != null -> channels.filter { it.category == category }
+            else -> emptyList()
+        }
+    }
+    val cats = remember(channels, categories) {
+        categories.ifEmpty { channels.map { it.category }.filter { it.isNotBlank() }.distinct() }
+    }
+    val catCounts = remember(channels) { channels.groupingBy { it.category }.eachCount() }
+    val catRows = remember(cats) { cats.chunked(2) }
+    val catLogos = remember(channels) {
+        val m = HashMap<String, String>()
+        for (ch in channels) if (ch.logo.isNotBlank() && ch.category !in m) m[ch.category] = ch.logo
+        m
     }
     val showList = query.isNotBlank() || tab == 1 || category != null
 
     Column(Modifier.fillMaxSize().background(bg)) {
         if (!fullscreen) {
             // Header
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Color(0xFF3B82F6), LogoBlue))), contentAlignment = Alignment.Center) {
-                    Text("▶", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(listOf(Color(0xFF3B82F6), LogoBlue))), contentAlignment = Alignment.Center) {
+                    Text("▶", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("CODECLOUD", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = text)
-                        Spacer(Modifier.width(5.dp))
-                        Text("STREAM", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Coral)
-                        Spacer(Modifier.width(6.dp))
-                        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Coral).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                            Text("Pro", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                        }
+                        Text("CodeCloud", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = text)
+                        Text(".BD", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Coral)
                     }
-                    Text("${channels.size} channels", color = sub, fontSize = 12.sp)
+                    Text("${channels.size} channels", color = sub, fontSize = 11.sp)
                 }
                 HeaderIcon(if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode, card, text) { onToggleDark() }
                 Spacer(Modifier.width(7.dp))
@@ -384,15 +464,16 @@ fun HomeScreen(
             // Search pill
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                placeholder = { Text(if (bn) "চ্যানেল খুঁজো…" else "Search channels…", color = sub) },
-                leadingIcon = { Icon(Icons.Filled.Search, null, tint = sub) },
+                placeholder = { Text(if (bn) "চ্যানেল খুঁজো…" else "Search channels…", color = sub, fontSize = 14.sp) },
+                leadingIcon = { Icon(Icons.Filled.Search, null, tint = sub, modifier = Modifier.size(19.dp)) },
+                textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
                 singleLine = true, shape = RoundedCornerShape(999.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Coral, unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = card, unfocusedContainerColor = card,
                     focusedTextColor = text, unfocusedTextColor = text, cursorColor = Coral
                 ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).shadow(4.dp, RoundedCornerShape(999.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(46.dp).shadow(3.dp, RoundedCornerShape(999.dp))
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -435,7 +516,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (current != null && current.logo.isNotBlank()) {
-                    AsyncImage(current.logo, current.name, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp).clip(RoundedCornerShape(11.dp)))
+                    ChannelLogo(current.logo, current.name, 42, 11)
                 } else {
                     Box(Modifier.size(42.dp).clip(RoundedCornerShape(11.dp)).background(Coral), contentAlignment = Alignment.Center) {
                         Text("▶", color = Color.White, fontWeight = FontWeight.Bold)
@@ -444,7 +525,7 @@ fun HomeScreen(
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(current?.name ?: "CodeCloud.BD Stream", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(current?.name ?: "CodeCloud.BD", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (current != null) {
                             Spacer(Modifier.width(7.dp))
                             Box(Modifier.clip(RoundedCornerShape(9.dp)).background(Coral).padding(horizontal = 8.dp, vertical = 2.dp)) {
@@ -467,102 +548,121 @@ fun HomeScreen(
                 TabPill("Saved", favorites.size, tab == 1, card, text, Modifier.weight(1f)) { tab = 1; category = null }
             }
 
-            // Scrollable below
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                notice?.let { Text(it, color = Coral, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
+            // Lazy list below (lag fix: only visible rows compose; was verticalScroll with all rows)
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                notice?.let { n -> item(key = "notice") { Text(n, color = Coral, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) } }
                 if (failedAll) {
-                    Button(onClick = { serverIndex = 0; reloadKey++; failedAll = false; notice = null }, colors = ButtonDefaults.buttonColors(containerColor = Coral), modifier = Modifier.padding(top = 8.dp)) {
-                        Text(if (bn) "আবার চেষ্টা করো" else "Retry")
+                    item(key = "retry") {
+                        Button(onClick = { serverIndex = 0; reloadKey++; failedAll = false; notice = null }, colors = ButtonDefaults.buttonColors(containerColor = Coral), modifier = Modifier.padding(top = 8.dp)) {
+                            Text(if (bn) "আবার চেষ্টা করো" else "Retry")
+                        }
                     }
                 }
                 if (current != null && current.servers.size > 1) {
-                    LazyRow(contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(current.servers.indices.toList()) { i ->
-                            val s = current.servers[i]; val active = i == serverIndex
-                            Text("${s.name} · ${s.format.uppercase()}", color = if (active) Color.White else text, fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (active) Coral else card).clickable { serverIndex = i; failedAll = false; notice = null }.padding(horizontal = 14.dp, vertical = 9.dp))
+                    item(key = "servers") {
+                        LazyRow(contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(current.servers.indices.toList()) { i ->
+                                val sv = current.servers[i]; val active = i == serverIndex
+                                Text("${sv.name} · ${sv.format.uppercase()}", color = if (active) Color.White else text, fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (active) Coral else card).clickable { serverIndex = i; failedAll = false; notice = null }.padding(horizontal = 14.dp, vertical = 9.dp))
+                            }
                         }
                     }
                 }
                 if (loadError != null) {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(card).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(when { usingCache -> if (bn) "অফলাইন — সেভ করা চ্যানেল" else "Offline — saved channels"; bn -> "সার্ভারে সংযোগ হচ্ছে না"; else -> "Cannot reach the server" }, color = Coral, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onRefresh, enabled = !loading) { Text(if (bn) "আবার চেষ্টা" else "Retry", color = Coral) }
+                    item(key = "loaderr") {
+                        Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(card).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(when { usingCache -> if (bn) "অফলাইন — সেভ করা চ্যানেল" else "Offline — saved channels"; bn -> "সার্ভারে সংযোগ হচ্ছে না"; else -> "Cannot reach the server" }, color = Coral, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = onRefresh, enabled = !loading) { Text(if (bn) "আবার চেষ্টা" else "Retry", color = Coral) }
+                        }
                     }
                 }
 
                 if (!showList && recentChannels.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (bn) "সম্প্রতি দেখা" else "Recently Watched", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                        Text(if (bn) "মুছো" else "Clear", color = sub, fontSize = 13.sp, modifier = Modifier.clickable { onClearRecent() }.padding(4.dp))
+                    item(key = "recent-head") {
+                        Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (bn) "সম্প্রতি দেখা" else "Recently Watched", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                            Text(if (bn) "মুছো" else "Clear", color = sub, fontSize = 13.sp, modifier = Modifier.clickable { onClearRecent() }.padding(4.dp))
+                        }
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(recentChannels, key = { "r-" + it.slug }) { ch ->
-                            Column(Modifier.width(72.dp).clickable { play(ch.slug) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(62.dp).clip(RoundedCornerShape(16.dp)).background(card).border(1.dp, if (ch.slug == currentSlug) Coral else Color.Transparent, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                                    if (ch.logo.isNotBlank()) AsyncImage(ch.logo, ch.name, contentScale = ContentScale.Fit, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)))
-                                    else Text("📺", fontSize = 26.sp)
+                    item(key = "recent-row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(recentChannels, key = { "r-" + it.slug }) { ch ->
+                                Column(Modifier.width(72.dp).clickable { play(ch.slug) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.size(62.dp).clip(RoundedCornerShape(16.dp)).background(card).border(1.dp, if (ch.slug == currentSlug) Coral else Color.Transparent, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                                        if (ch.logo.isNotBlank()) ChannelLogo(ch.logo, ch.name, 48, 10)
+                                        else Text("📺", fontSize = 26.sp)
+                                    }
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(ch.name, color = text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                                 }
-                                Spacer(Modifier.height(5.dp))
-                                Text(ch.name, color = text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
                         }
                     }
                 }
 
                 when {
-                    loading && channels.isEmpty() -> Column(Modifier.fillMaxWidth().padding(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Coral)
-                        Spacer(Modifier.height(12.dp))
-                        Text(if (bn) "চ্যানেল লোড হচ্ছে…" else "Loading channels…", color = sub)
+                    loading && channels.isEmpty() -> item(key = "loading") {
+                        Column(Modifier.fillMaxWidth().padding(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = Coral)
+                            Spacer(Modifier.height(12.dp))
+                            Text(if (bn) "চ্যানেল লোড হচ্ছে…" else "Loading channels…", color = sub)
+                        }
                     }
                     showList -> {
-                        Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (category != null) {
-                                Icon(Icons.Filled.ArrowBack, "Back", tint = text, modifier = Modifier.clickable { category = null }.padding(end = 8.dp))
-                            }
-                            Text(category ?: if (tab == 1) "Saved" else if (bn) "খোঁজার ফলাফল" else "Search results", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Coral).padding(horizontal = 9.dp, vertical = 3.dp)) {
-                                Text("${listChannels.size}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        item(key = "list-head") {
+                            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (category != null) {
+                                    Icon(Icons.Filled.ArrowBack, "Back", tint = text, modifier = Modifier.clickable { category = null }.padding(end = 8.dp))
+                                }
+                                Text(category ?: if (tab == 1) "Saved" else if (bn) "খোঁজার ফলাফল" else "Search results", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Coral).padding(horizontal = 9.dp, vertical = 3.dp)) {
+                                    Text("${listChannels.size}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
                             }
                         }
                         if (listChannels.isEmpty()) {
-                            Text(if (bn) "কোনো চ্যানেল নেই" else "No channels here yet", color = sub, modifier = Modifier.padding(24.dp))
+                            item(key = "list-empty") { Text(if (bn) "কোনো চ্যানেল নেই" else "No channels here yet", color = sub, modifier = Modifier.padding(24.dp)) }
                         } else if (grid) {
-                            listChannels.chunked(3).forEach { row ->
+                            items(listChannels.chunked(3), key = { row -> "g-" + row.first().slug }) { row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                                     row.forEach { ch -> Box(Modifier.weight(1f)) { ChannelGridCard(ch, ch.slug in favorites, ch.slug == currentSlug, card, text, sub, { play(ch.slug) }, { onToggleFav(ch.slug) }) } }
                                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         } else {
-                            listChannels.forEach { ch ->
+                            items(listChannels, key = { it.slug }) { ch ->
                                 ChannelRow(ch, ch.slug in favorites, ch.slug == currentSlug, card, text, sub, { play(ch.slug) }, { onToggleFav(ch.slug) })
                                 Spacer(Modifier.height(9.dp))
                             }
                         }
                     }
                     else -> {
-                        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (bn) "সব ক্যাটাগরি" else "All Categories", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                            Row(
-                                Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF1877F2)).clickable {
-                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FACEBOOK_PAGE))) } catch (_: Exception) {}
-                                }.padding(horizontal = 13.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("f", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Facebook Page", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        item(key = "cats-head") {
+                            Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (bn) "সব ক্যাটাগরি" else "All Categories", color = text, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF1877F2)).clickable {
+                                        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FACEBOOK_PAGE))) } catch (_: Exception) {}
+                                    }.padding(horizontal = 13.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("f", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Facebook Page", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
                             }
                         }
-                        val cats = categories.ifEmpty { channels.map { it.category }.filter { it.isNotBlank() }.distinct() }
-                        cats.chunked(2).forEachIndexed { rowIdx, row ->
+                        items(catRows, key = { row -> "c-" + row.first() }) { row ->
+                            val rowIdx = catRows.indexOf(row)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                                 row.forEachIndexed { colIdx, cat ->
                                     val i = rowIdx * 2 + colIdx
-                                    val count = channels.count { it.category == cat }
-                                    val firstLogo = channels.firstOrNull { it.category == cat && it.logo.isNotBlank() }?.logo ?: ""
+                                    val count = catCounts[cat] ?: 0
+                                    val firstLogo = catLogos[cat] ?: ""
                                     // Compact horizontal card — small height
                                     Row(
                                         Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(16.dp))
@@ -571,7 +671,7 @@ fun HomeScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color.White), contentAlignment = Alignment.Center) {
-                                            if (firstLogo.isNotBlank()) AsyncImage(firstLogo, cat, contentScale = ContentScale.Fit, modifier = Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)))
+                                            if (firstLogo.isNotBlank()) ChannelLogo(firstLogo, cat, 30, 7)
                                             else Text("📺", fontSize = 17.sp)
                                         }
                                         Spacer(Modifier.width(9.dp))
@@ -587,9 +687,10 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("Made With Love By: Sojib Khan · SINCE 2012", color = sub, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+                item(key = "bottom-space") { Spacer(Modifier.height(10.dp)) }
             }
+            // Fixed footer credit — always visible, outside the scroll list
+            FixedFooter(bg, sub)
         }
     }
 
@@ -622,7 +723,7 @@ fun HomeScreen(
                     Text("Facebook Page", color = Color.White, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("CodeCloud.BD Stream v1.0", color = text, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text("CodeCloud.BD v1.0", color = text, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Text("Made With Love By: Sojib Khan · SINCE 2012", color = sub, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(24.dp))
             }
@@ -632,8 +733,8 @@ fun HomeScreen(
 
 @Composable
 private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, card: Color, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).shadow(3.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(card).clickable { onClick() }, contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+    Box(Modifier.size(36.dp).shadow(3.dp, RoundedCornerShape(11.dp)).clip(RoundedCornerShape(11.dp)).background(card).clickable { onClick() }, contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -669,14 +770,14 @@ private fun SheetRow(title: String, value: String, text: Color, sub: Color) {
 @Composable
 fun ChannelRow(channel: Channel, isFav: Boolean, active: Boolean, card: Color, text: Color, sub: Color, onOpen: () -> Unit, onToggleFav: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(if (active) Coral.copy(alpha = 0.10f) else card)
             .border(1.dp, if (active) Coral.copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(16.dp))
             .clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(if (active) Color.White else Color(0xFFFFF1E6)), contentAlignment = Alignment.Center) {
-            if (channel.logo.isNotBlank()) AsyncImage(channel.logo, channel.name, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)))
+            if (channel.logo.isNotBlank()) ChannelLogo(channel.logo, channel.name, 42, 9)
             else Text("📺", fontSize = 24.sp)
         }
         Spacer(Modifier.width(12.dp))
@@ -701,7 +802,7 @@ fun ChannelRow(channel: Channel, isFav: Boolean, active: Boolean, card: Color, t
 @Composable
 fun ChannelGridCard(channel: Channel, isFav: Boolean, active: Boolean, card: Color, text: Color, sub: Color, onOpen: () -> Unit, onToggleFav: () -> Unit) {
     Column(
-        Modifier.shadow(3.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
+        Modifier.clip(RoundedCornerShape(16.dp))
             .background(if (active) Coral.copy(alpha = 0.10f) else card)
             .border(1.dp, if (active) Coral.copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(16.dp))
             .clickable { onOpen() }.padding(12.dp),
@@ -710,7 +811,7 @@ fun ChannelGridCard(channel: Channel, isFav: Boolean, active: Boolean, card: Col
         Box(Modifier.fillMaxWidth()) {
             Icon(if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorite", tint = if (isFav) Coral else sub, modifier = Modifier.align(Alignment.TopEnd).size(18.dp).clickable { onToggleFav() })
         }
-        if (channel.logo.isNotBlank()) AsyncImage(channel.logo, channel.name, contentScale = ContentScale.Fit, modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)))
+        if (channel.logo.isNotBlank()) ChannelLogo(channel.logo, channel.name, 50, 10)
         else Text("📺", fontSize = 32.sp)
         Spacer(Modifier.height(7.dp))
         Text(channel.name, color = text, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -740,6 +841,6 @@ fun SettingsScreen(bn: Boolean, dark: Boolean, onToggleDark: () -> Unit, onToggl
         }
         Button(onClick = onToggleLang, colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(if (bn) "English" else "বাংলা") }
         Spacer(Modifier.weight(1f))
-        Text("CodeCloud.BD Stream v1.0\nMade With Love By: Sojib Khan · SINCE 2012", color = text, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text("CodeCloud.BD v1.0\nMade With Love By: Sojib Khan · SINCE 2012", color = text, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }
 }

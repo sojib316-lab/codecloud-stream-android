@@ -1,4 +1,4 @@
-# CodeCloud.BD Stream — Android App
+# CodeCloud.BD — Android App
 
 **Live TV / streaming platform — most reliable TV portal.**
 Premium cream/coral Android app with pinned player. Works out of the box for everyone:
@@ -16,8 +16,10 @@ Made With Love By: **Sojib Khan** · CodeCloud.BD · SINCE 2012
   slim gold loading bar, ~2.5s) — data loads in parallel, splash never
   blocks on the network
 - Pinned 16:9 player on Home: CodeCloud.BD promo autoplays muted on loop
-  until a channel is selected, then the channel plays; semi-transparent
+  until a channel is selected, then the channel plays; highlighted pill
   CodeCloud.BD watermark stays on the video, including fullscreen
+- Small Facebook Page join notice on app open (cross to dismiss), fixed
+  footer credit, compact search bar
 - All/Saved tabs with counts, Recently Watched with Clear, compact pastel
   category cards, Facebook Page button, live search, favorites
 - Channel list rows (logo, HD badge, heart, red play) with grid/list toggle,
