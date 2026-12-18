@@ -476,16 +476,16 @@ fun HomeScreen(
             // Search pill
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                placeholder = { Text(if (bn) "চ্যানেল খুঁজো…" else "Search channels…", color = sub, fontSize = 14.sp) },
+                placeholder = { Text(if (bn) "চ্যানেল খুঁজো…" else "Search channels…", color = sub, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1) },
                 leadingIcon = { Icon(Icons.Filled.Search, null, tint = sub, modifier = Modifier.size(19.dp)) },
-                textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
+                textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 18.sp),
                 singleLine = true, shape = RoundedCornerShape(999.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Coral, unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = card, unfocusedContainerColor = card,
                     focusedTextColor = text, unfocusedTextColor = text, cursorColor = Coral
                 ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(46.dp).shadow(3.dp, RoundedCornerShape(999.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(54.dp).shadow(3.dp, RoundedCornerShape(999.dp))
             )
             Spacer(Modifier.height(8.dp))
         }
