@@ -123,8 +123,9 @@ fun SplashScreen() {
             Spacer(Modifier.height(24.dp))
             Column(Modifier.alpha(alpha), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row {
-                    Text("CodeCloud", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                    Text(".BD", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Gold)
+                    Text("CodeCloud", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text(".BD", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = Gold)
+                    Text(" Stream", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.width(120.dp).height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Gold, Color.Transparent))))
@@ -371,7 +372,7 @@ fun Watermark(modifier: Modifier = Modifier) {
             Text("▶", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
         }
         Spacer(Modifier.width(6.dp))
-        Text("CodeCloud.BD", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+        Text("CodeCloud.BD", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -460,8 +461,9 @@ fun HomeScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("CodeCloud", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = text)
-                        Text(".BD", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Coral)
+                        Text("CodeCloud", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = text, maxLines = 1)
+                        Text(".BD", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Coral, maxLines = 1)
+                        Text(" Stream", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = text, maxLines = 1)
                     }
                     Text("${channels.size} channels", color = sub, fontSize = 11.sp)
                 }

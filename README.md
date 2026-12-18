@@ -1,4 +1,4 @@
-# CodeCloud.BD — Android App
+# CodeCloud.BD Stream — Android App
 
 **Live TV / streaming platform — most reliable TV portal.**
 Premium cream/coral Android app with pinned player. Works out of the box for everyone:
