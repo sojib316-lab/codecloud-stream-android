@@ -279,8 +279,18 @@ fun FacebookNoticeDialog(bn: Boolean, onDismiss: () -> Unit) {
 /** Fixed footer credit, always visible at the bottom (outside scroll). */
 @Composable
 fun FixedFooter(bg: Color, sub: Color) {
-    Box(Modifier.fillMaxWidth().background(bg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-        Text("Made With Love By: Sojib Khan", color = sub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().background(bg).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Developed By: ", color = sub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Sojib Khan", color = Coral, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.clickable {
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://facebook.com/Sj.Ro0t"))) } catch (_: Exception) {}
+            }
+        )
     }
 }
 
